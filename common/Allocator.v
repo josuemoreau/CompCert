@@ -7,10 +7,10 @@ Create HintDb fmem.
 Coercion Ptrofs.unsigned : ptrofs >-> Z.
 Add Printing Coercion Ptrofs.unsigned.
 
-Definition disjoint_regions (P1 P2: ptrofs -> Prop) : Prop :=
+Definition disjoint_regions (P1 P2: Z -> Prop) : Prop :=
   forall o, P1 o -> P2 o -> False.
 
-Definition unallocated_on (P: ptrofs -> Prop) (m: mem): Prop :=
+Definition unallocated_on (P: Z -> Prop) (m: mem): Prop :=
   forall o, P o -> ~Mem.perm m 1%positive o Cur Nonempty.
 
 (** * Abstract allocator *)
@@ -39,17 +39,17 @@ Definition unallocated_on (P: ptrofs -> Prop) (m: mem): Prop :=
 
 Class Allocator := {
   alloc_state: Type;
-  unallocated: alloc_state -> ptrofs -> Prop;
+  unallocated: alloc_state -> Z -> Prop;
   reserve: alloc_state -> mem -> ptrofs -> option (ptrofs * alloc_state);
   release: alloc_state -> ptrofs -> ptrofs -> option alloc_state;
   empty: alloc_state;
 
   reserve_representable: forall s m sz a s',
-    reserve s m sz = Some (a, s') -> a + sz < Ptrofs.modulus;
+    reserve s m sz = Some (a, s') -> a + sz <= Ptrofs.max_unsigned;
 
   reserve_unallocated: forall s m sz a s',
     reserve s m sz = Some (a, s') ->
-    forall (o: ptrofs),
+    forall o,
       a <= o < a + sz \/ unallocated s' o -> unallocated s o;
 
   reserve_unallocated_disj: forall s m sz a s',
@@ -92,26 +92,19 @@ Variables (a: ptrofs) (s': alloc_state).
 Hypothesis R: reserve s m sz = Some (a, s').
 
 Fact reserve_fresh:
-  forall (o: ptrofs),
-    a <= o < a + sz -> unallocated s o.
+  forall o, a <= o < a + sz -> unallocated s o.
 Proof.
-  intros o Ho.
-  apply reserve_unallocated with (1 := R).
-  now left.
+  intros o Ho. apply reserve_unallocated with (1 := R). now left.
 Qed.
 
 Fact reserve_unallocated_1:
-  forall (o: ptrofs),
-    unallocated s' o -> unallocated s o.
+  forall o, unallocated s' o -> unallocated s o.
 Proof.
-  intros o Ho.
-  apply reserve_unallocated with (1 := R).
-  now right.
+  intros o Ho. apply reserve_unallocated with (1 := R). now right.
 Qed.
 
 Fact reserve_unallocated_2:
-  forall (o: ptrofs),
-    unallocated s' o -> o < a \/ a + sz <= o.
+  forall o, unallocated s' o -> o < a \/ a + sz <= o.
 Proof.
   intros o Ho.
   specialize (reserve_unallocated_disj _ _ _ _ _ R o Ho).
@@ -121,18 +114,12 @@ Qed.
 Fact reserve_fresh_unallocated_on:
   unallocated_on (unallocated s) m ->
   unallocated_on (fun o => a <= o < a + sz) m.
-Proof.
-  intros U o Ho; apply U.
-  now apply reserve_fresh.
-Qed.
+Proof. intros U o Ho; apply U. now apply reserve_fresh. Qed.
 
 Fact reserve_unallocated_on:
   unallocated_on (unallocated s) m ->
   unallocated_on (unallocated s') m.
-Proof.
-  intros U o Ho; apply U.
-  now apply reserve_unallocated_1.
-Qed.
+Proof. intros U o Ho; apply U. now apply reserve_unallocated_1. Qed.
 
 End RESERVE_FACTS.
 
@@ -173,7 +160,7 @@ Record state : Type := mkstate {
   not_null: ptr <> Ptrofs.zero;
 }.
 
-Definition unallocated (s: state) (o: ptrofs) := ptr s <= o.
+Definition unallocated (s: state) (o: Z) := ptr s <= o.
 
 Fact lcm_le_r:
   forall x y, 0 < x -> 0 <= y -> y <= Z.lcm x y.
@@ -190,7 +177,7 @@ Qed.
 
 Fact offset_nonnull:
   forall (sz: Z) (s: state) (o: ptrofs),
-    Z.lcm (min_safe_alignment sz) (ptr s) + o < Ptrofs.modulus ->
+    Z.lcm (min_safe_alignment sz) (ptr s) + o <= Ptrofs.max_unsigned ->
     Ptrofs.repr (Z.lcm (min_safe_alignment sz) (ptr s) + o) <> Ptrofs.zero.
 Proof.
   intros * Hlo H.
@@ -211,7 +198,7 @@ Qed.
 Definition reserve (s: state) (m: mem) (sz: ptrofs): option (ptrofs * state) :=
   let lo := Z.lcm (min_safe_alignment sz) (ptr s) in
   let hi := lo + sz in
-  if zlt hi Ptrofs.modulus
+  if zle hi Ptrofs.max_unsigned
   then Some (Ptrofs.repr lo, mkstate (Ptrofs.repr hi) _)
   else None.
 Next Obligation. now apply offset_nonnull. Qed.
@@ -227,9 +214,9 @@ Variables (s: state) (m: mem) (sz: ptrofs) (a: ptrofs) (s': state).
 Hypothesis A: reserve s m sz = Some (a, s').
 
 Fact reserve_representable:
-  a + sz < Ptrofs.modulus.
+  a + sz <= Ptrofs.max_unsigned.
 Proof.
-  revert A; unfold reserve; destruct zlt; [intros [= <- <-]|discriminate].
+  revert A; unfold reserve; destruct zle; [intros [= <- <-]|discriminate].
   rewrite Ptrofs.unsigned_repr. assumption.
   split. now apply Z.lcm_nonneg. lia.
 Qed.
@@ -238,20 +225,20 @@ Let lo := Z.lcm (min_safe_alignment sz) (ptr s).
 Let hi := lo + sz.
 
 Fact lo_representable:
-  hi < Ptrofs.modulus ->
+  hi <= Ptrofs.max_unsigned ->
   0 <= lo <= Ptrofs.max_unsigned.
 Proof. split. now apply Z.lcm_nonneg. lia. Qed.
 
 Fact hi_representable:
-  hi < Ptrofs.modulus ->
+  hi <= Ptrofs.max_unsigned ->
   0 <= hi <= Ptrofs.max_unsigned.
 Proof. intros H. specialize (lo_representable H). lia. Qed.
 
 Fact reserve_unallocated:
-  forall (o: ptrofs),
+  forall o,
     a <= o < a + sz \/ unallocated s' o -> unallocated s o.
 Proof.
-  revert A; unfold reserve; destruct zlt; [intros [= <- <-]|discriminate].
+  revert A; unfold reserve; destruct zle; [intros [= <- <-]|discriminate].
   unfold unallocated. simpl.
   rewrite Ptrofs.unsigned_repr by now apply lo_representable.
   rewrite Ptrofs.unsigned_repr by now apply hi_representable.
@@ -263,29 +250,26 @@ Proof.
 Qed.
 
 Fact reserve_unallocated_disj:
-  forall (o: ptrofs),
-    unallocated s' o ->
-    a <= o < a + sz ->
-    False.
+  disjoint_regions (unallocated s') (fun o => a <= o < a + sz).
 Proof.
-  revert A; unfold reserve; destruct zlt; [intros [= <- <-]|discriminate].
+  revert A; unfold reserve; destruct zle; [intros [= <- <-]|discriminate].
   unfold unallocated. simpl.
   rewrite Ptrofs.unsigned_repr by now apply hi_representable.
   rewrite Ptrofs.unsigned_repr by now apply lo_representable.
-  lia.
+  intros o; lia.
 Qed.
 
 Fact reserve_aligned:
   (min_safe_alignment sz | a).
 Proof.
-  revert A; unfold reserve; destruct zlt; [intros [= <- <-]|discriminate].
+  revert A; unfold reserve; destruct zle; [intros [= <- <-]|discriminate].
   rewrite Ptrofs.unsigned_repr by now apply lo_representable.
   now apply Z.divide_lcm_l.
 Qed.
 
 Fact reserve_nonnull: a <> Ptrofs.zero.
 Proof.
-  revert A; unfold reserve; destruct zlt; [intros [= <- <-]|discriminate].
+  revert A; unfold reserve; destruct zle; [intros [= <- <-]|discriminate].
   rewrite <- (Z.add_0_r (Z.lcm _ _)), <- Ptrofs.unsigned_zero.
   apply offset_nonnull. rewrite Ptrofs.unsigned_zero; lia.
 Qed.
@@ -298,12 +282,12 @@ Variables (s: state) (lo hi: ptrofs) (s': state).
 Hypothesis (R: release s lo hi = Some s').
 
 Fact release_unallocated_1:
-  forall (o: ptrofs),
+  forall (o: Z),
     unallocated s o -> unallocated s' o.
 Proof. now revert R; unfold release; intros [= <-]. Qed.
 
 Fact release_unallocated_2:
-  forall (o: ptrofs),
+  forall (o: Z),
     unallocated s' o -> lo <= o < hi \/ unallocated s o.
 Proof. now revert R; unfold release; intros [= <-]; right. Qed.
 
