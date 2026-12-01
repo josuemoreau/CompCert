@@ -1619,9 +1619,14 @@ Proof.
   intros. exploit external_call_determ. eexact H. eexact H0. intuition.
 Qed.
 
+Create HintDb barg.
+
 (** * Evaluation of builtin arguments *)
 
-Module Type EvalBuiltinArgs (Mem: ABSTRACT_MEM).
+Section BUILTIN_ARGS.
+
+Context {M: AbstractMem}.
+Import AMem.
 
 Section EVAL_BUILTIN_ARG.
 
@@ -1679,8 +1684,7 @@ Qed.
 
 End EVAL_BUILTIN_ARG.
 
-Create HintDb barg.
-Global Hint Constructors eval_builtin_arg: barg.
+Hint Constructors eval_builtin_arg: barg.
 
 Fixpoint builtin_arg_depends_on_memory {A: Type} (ba: builtin_arg A) : bool :=
   match ba with
@@ -1742,13 +1746,9 @@ Qed.
 
 End EVAL_BUILTIN_ARG_PRESERVED.
 
-End EvalBuiltinArgs.
+End BUILTIN_ARGS.
 
-Module IEvalBuiltinArgs.
-  Include EvalBuiltinArgs Mem.
-End IEvalBuiltinArgs.
-
-Include IEvalBuiltinArgs.
+Global Hint Constructors eval_builtin_arg: barg.
 
 (** Compatibility with the "is less defined than" relation. *)
 

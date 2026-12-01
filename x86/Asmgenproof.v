@@ -845,7 +845,7 @@ Transparent destroyed_by_jumptable.
   left; econstructor; split.
   apply plus_one. econstructor; eauto.
   simpl. rewrite Ptrofs.unsigned_zero. simpl. eauto.
-  simpl. unfold IAsmParams.alloc_frame. rewrite C. simpl in F, P. simpl.
+  simpl. unfold alloc_stack. rewrite C. simpl in F, P. simpl.
   replace (chunk_of_type Tptr) with Mptr in F, P by (unfold Tptr, Mptr; destruct Archi.ptr64; auto).
   rewrite (sp_val _ _ _ AG) in F. rewrite F.
   rewrite ATLR. rewrite P. eauto.

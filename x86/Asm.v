@@ -13,35 +13,30 @@
 (** Abstract syntax and semantics for IA32 assembly language *)
 
 Require Import Coqlib Maps.
-Require Import AST Integers Floats Values Memory Events Globalenvs Smallstep.
+Require Import AST Integers Floats Values Events Globalenvs Smallstep.
 Require Import Locations Stacklayout Conventions.
-Require Import Memabstract.
+Require Import Memabstract Memory Allocator FlatMemory.
 
-Module Type SEM_PARAMS (Import M: ABSTRACT_MEM).
+#[local]
+Notation mem := AMem.Mem.mem.
 
-Parameter alloc_frame: mem -> Z -> option (mem * val).
-Parameter free_frame: mem -> val -> Z -> option mem.
-
-Parameter init_mem: forall [F V : Type], program F V -> option mem.
-
-Parameter external_call:
-  external_function ->
-  Senv.t -> list val -> mem -> trace -> val -> mem -> Prop.
-
-Axiom external_call_determ:
-  forall ef ge vargs m t1 vres1 m1 t2 vres2 m2,
-    external_call ef ge vargs m t1 vres1 m1 ->
-    external_call ef ge vargs m t2 vres2 m2 ->
-    match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2).
-
-Axiom external_call_trace_length:
-  forall ef ge vargs m t vres m',
-    external_call ef ge vargs m t vres m' -> (length t <= 1)%nat.
-
-End SEM_PARAMS.
-
-Module AsmSem (Import M: ABSTRACT_MEM) (Import SP: SEM_PARAMS M)
-              (Import B: EvalBuiltinArgs M).
+Class SemParams (A: AbstractMem) := {
+  valid_pointer: mem -> block -> Z -> bool;
+  alloc_stack: mem -> val -> Z -> option (mem * val);
+  free_stack: mem -> val -> Z -> option mem;
+  init_mem: forall [F V : Type], program F V -> option mem;
+  external_call:
+    external_function ->
+    Senv.t -> list val -> mem -> trace -> val -> mem -> Prop;
+  external_call_determ:
+    forall ef ge vargs m t1 vres1 m1 t2 vres2 m2,
+      external_call ef ge vargs m t1 vres1 m1 ->
+      external_call ef ge vargs m t2 vres2 m2 ->
+      match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2);
+  external_call_trace_length:
+    forall ef ge vargs m t vres m',
+      external_call ef ge vargs m t vres m' -> (length t <= 1)%nat;
+}.
 
 (** * Abstract syntax *)
 
@@ -346,6 +341,10 @@ Notation "a # b <- c" := (Pregmap.set b c a) (at level 1, b at next level) : asm
 
 Open Scope asm.
 
+Section SEM.
+Import AMem.
+Context {M: AbstractMem} {P: SemParams M}.
+
 (** Undefining some registers *)
 
 Fixpoint undef_regs (l: list preg) (rs: regset) : regset :=
@@ -604,7 +603,7 @@ Definition goto_label (f: function) (lbl: label) (rs: regset) (m: mem) :=
 
 Definition exec_load (chunk: memory_chunk) (m: mem)
                      (a: addrmode) (rs: regset) (rd: preg) :=
-  match loadv chunk m (eval_addrmode a rs) with
+  match Mem.loadv chunk m (eval_addrmode a rs) with
   | Some v => Next (nextinstr_nf (rs#rd <- v)) m
   | None => Stuck
   end.
@@ -612,7 +611,7 @@ Definition exec_load (chunk: memory_chunk) (m: mem)
 Definition exec_store (chunk: memory_chunk) (m: mem)
                       (a: addrmode) (rs: regset) (r1: preg)
                       (destroyed: list preg) :=
-  match storev chunk m (eval_addrmode a rs) (rs r1) with
+  match Mem.storev chunk m (eval_addrmode a rs) (rs r1) with
   | Some m' => Next (nextinstr_nf (undef_regs destroyed rs)) m'
   | None => Stuck
   end.
@@ -975,26 +974,26 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Plabel lbl =>
       Next (nextinstr rs) m
   | Pallocframe sz ofs_ra ofs_link =>
-      match alloc_frame m sz with
+      match alloc_stack m rs#RSP sz with
       | None => StackOverflow
       | Some (m1, sp) =>
-          match storev Mptr m1 (Val.offset_ptr sp ofs_link) rs#RSP with
+          match Mem.storev Mptr m1 (Val.offset_ptr sp ofs_link) rs#RSP with
           | None => Stuck
           | Some m2 =>
-              match storev Mptr m2 (Val.offset_ptr sp ofs_ra) rs#RA with
+              match Mem.storev Mptr m2 (Val.offset_ptr sp ofs_ra) rs#RA with
               | None => Stuck
               | Some m3 => Next (nextinstr (rs #RAX <- (rs#RSP) #RSP <- sp)) m3
               end
           end
       end
   | Pfreeframe sz ofs_ra ofs_link =>
-      match loadv Mptr m (Val.offset_ptr rs#RSP ofs_ra) with
+      match Mem.loadv Mptr m (Val.offset_ptr rs#RSP ofs_ra) with
       | None => Stuck
       | Some ra =>
-          match loadv Mptr m (Val.offset_ptr rs#RSP ofs_link) with
+          match Mem.loadv Mptr m (Val.offset_ptr rs#RSP ofs_link) with
           | None => Stuck
           | Some sp =>
-              match free_frame m rs#RSP sz with
+              match free_stack m rs#RSP sz with
               | None => Stuck
               | Some m' => Next (nextinstr (rs#RSP <- sp #RA <- ra)) m'
               end
@@ -1101,7 +1100,7 @@ Inductive extcall_arg (rs: regset) (m: mem): loc -> val -> Prop :=
       extcall_arg rs m (R r) (rs (preg_of r))
   | extcall_arg_stack: forall ofs ty bofs v,
       bofs = Stacklayout.fe_ofs_arg + 4 * ofs ->
-      loadv (chunk_of_type ty) m
+      Mem.loadv (chunk_of_type ty) m
                 (Val.offset_ptr (rs (IR RSP)) (Ptrofs.repr bofs)) = Some v ->
       extcall_arg rs m (S Outgoing ofs ty) v.
 
@@ -1249,25 +1248,21 @@ Definition data_preg (r: preg) : bool :=
   | RA => false
   end.
 
-End AsmSem.
+End SEM.
 
-Module IAsmParams <: SEM_PARAMS Mem.
-
-Definition alloc_frame m sz :=
-  let (m1, stk) := Mem.alloc m 0 sz in
-  Some (m1, Vptr stk Ptrofs.zero).
-
-Definition free_frame m base sz :=
-  match base with
-  | Vptr stk ofs => Mem.free m stk 0 sz
-  | _ => None
-  end.
-
-Definition init_mem := Genv.init_mem.
-Definition external_call := external_call.
-Definition external_call_determ := external_call_determ.
-Definition external_call_trace_length := external_call_trace_length.
-
-End IAsmParams.
-
-Include AsmSem Mem IAsmParams Events.
+#[global]
+Instance MemParams : SemParams Mem_AbstractMem := {
+  valid_pointer := Mem.valid_pointer;
+  alloc_stack m sp sz :=
+    let (m1, stk) := Mem.alloc m 0 sz in
+    Some (m1, Vptr stk Ptrofs.zero);
+  free_stack m sp sz :=
+    match sp with
+    | Vptr stk ofs => Mem.free m stk 0 sz
+    | _ => None
+    end;
+  init_mem := Genv.init_mem;
+  external_call := Events.external_call;
+  external_call_determ := Events.external_call_determ;
+  external_call_trace_length := Events.external_call_trace_length;
+}.

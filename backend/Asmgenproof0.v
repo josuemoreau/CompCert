@@ -19,7 +19,7 @@ Require Import Errors.
 Require Import Integers.
 Require Import Floats.
 Require Import Values.
-Require Import Memory.
+Require Import Memory Memabstract.
 Require Import Globalenvs.
 Require Import Events.
 Require Import Smallstep.
@@ -832,6 +832,9 @@ Qed.
 (** * Execution of straight-line code *)
 
 Section STRAIGHTLINE.
+
+Import AMem.
+Context {M: AbstractMem} {P: SemParams M}.
 
 Variable ge: genv.
 Variable fn: function.

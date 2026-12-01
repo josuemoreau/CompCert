@@ -13,7 +13,7 @@
 (** Correctness proof for x86-64 generation: auxiliary results. *)
 
 Require Import Coqlib.
-Require Import AST Errors Integers Floats Values Memory Globalenvs.
+Require Import AST Errors Integers Floats Values Memabstract Memory Globalenvs.
 Require Import Op Locations Conventions Mach Asm.
 Require Import Asmgen Asmgenproof0.
 
@@ -314,7 +314,7 @@ Proof.
   destruct (Archi.ptr64 || low_ireg r) eqn:E.
 (* low reg *)
   monadInv H. econstructor; split. apply exec_straight_one.
-  simpl. unfold exec_store. rewrite H0. eauto. auto.
+  simpl. unfold exec_store; simpl. rewrite H0. eauto. auto.
   intros; Simplifs.
 (* high reg *)
   InvBooleans. rewrite H1; simpl. destruct (addressing_mentions addr RAX) eqn:E; monadInv H.
@@ -342,7 +342,7 @@ Proof.
   econstructor; split.
   apply exec_straight_two with rs2 m1.
   simpl. auto.
-  simpl. unfold exec_store. unfold eval_addrmode in *; rewrite H1 in *.
+  simpl. unfold exec_store; simpl. unfold eval_addrmode in *; rewrite H1 in *.
   rewrite (addressing_mentions_correct addr RAX rs2 rs1); auto.
   change (rs2 RAX) with (rs1 r). rewrite H0. eauto.
   intros. unfold rs2; Simplifs.
@@ -386,7 +386,7 @@ Proof.
   { apply eval_addrmode_indexed. destruct (rs base); auto || discriminate. }
   rewrite <- H1 in H0.
   exists (nextinstr_nf (rs#(preg_of dst) <- v)); split.
-- loadind_correct_solve; apply exec_straight_one; auto; simpl in *; unfold exec_load; rewrite ?Heqb, ?H0; auto.
+- loadind_correct_solve; apply exec_straight_one; auto; simpl in *; unfold exec_load; simpl; rewrite ?Heqb, ?H0; auto.
 - intuition Simplifs.
 Qed.
 
@@ -405,7 +405,7 @@ Proof.
   rewrite <- H1 in H0.
   loadind_correct_solve; simpl in H0;
   (econstructor; split;
-  [apply exec_straight_one; [simpl; unfold exec_store; rewrite ?Heqb, H0;eauto|auto]
+  [apply exec_straight_one; [simpl; unfold exec_store; simpl; rewrite ?Heqb, H0;eauto|auto]
   |simpl; intros; unfold undef_regs; repeat Simplifs]).
 Qed.
 
@@ -1478,7 +1478,7 @@ Proof.
   assert (EA': eval_addrmode ge x rs = a). destruct a; simpl in H1; try discriminate; inv EA; auto.
   set (rs2 := nextinstr_nf (rs#(preg_of dest) <- v)).
   assert (exec_load ge chunk m x rs (preg_of dest) = Next rs2 m).
-    unfold exec_load. rewrite EA'. rewrite H1. auto.
+    unfold exec_load; simpl. rewrite EA'. rewrite H1. auto.
   assert (rs2 PC = Val.offset_ptr (rs PC) Ptrofs.one).
     transitivity (Val.offset_ptr ((rs#(preg_of dest) <- v) PC) Ptrofs.one).
     auto. decEq. apply Pregmap.gso; auto with asmgen.
@@ -1505,23 +1505,23 @@ Proof.
   eapply mk_storebyte_correct; eauto.
 (* int16unsigned *)
   econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
+  apply exec_straight_one. simpl. unfold exec_store; simpl. rewrite H1. eauto. auto.
   intros. Simplifs.
 (* int32 *)
   econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
+  apply exec_straight_one. simpl. unfold exec_store; simpl. rewrite H1. eauto. auto.
   intros. Simplifs.
 (* int64 *)
   econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
+  apply exec_straight_one. simpl. unfold exec_store; simpl. rewrite H1. eauto. auto.
   intros. Simplifs.
 (* float32 *)
   econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
+  apply exec_straight_one. simpl. unfold exec_store; simpl. rewrite H1. eauto. auto.
   intros. Transparent destroyed_by_store. simpl in H2. simpl. Simplifs.
 (* float64 *)
   econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
+  apply exec_straight_one. simpl. unfold exec_store; simpl. rewrite H1. eauto. auto.
   intros. Simplifs.
 Qed.
 

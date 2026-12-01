@@ -31,6 +31,7 @@ From Coq Require Import Zwf.
 Require Intv.
 Require Archi.
 Require Import Axioms Coqlib Maps Integers Floats AST Values.
+Require Import Memabstract.
 Require Export Memdata Memtype.
 
 (* To avoid useless definitions of inductors in extracted code. *)
@@ -4679,3 +4680,11 @@ Global Hint Resolve
   Mem.valid_access_free_inv_2
   Mem.unchanged_on_refl
 : mem.
+
+#[global]
+Instance Mem_AbstractMem : AbstractMem :=
+  mk_abstractmem Mem.mem Mem.valid_pointer Mem.loadv Mem.storev.
+
+(* Makes this memory model canonical, so that unification problems of the
+   form [AMem.mem ?X = Mem.mem] succeeds. *)
+Canonical Mem_AbstractMem.
