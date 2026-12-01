@@ -1,12 +1,22 @@
 Require Import Coqlib AST Values Memdata Memtype.
 
-Module Type ABSTRACT_MEM.
+Module AMem.
 
-Parameter mem: Type.
+(** Completely useless in theory. This [Mem] submodules mimics the [Mem]
+  module defined in [Memory.v] to reduce the diff. *)
+Module Mem.
 
-Parameter valid_pointer: mem -> block -> Z -> bool.
+Class AbstractMem := mk_abstractmem {
+  mem: Type;
+  valid_pointer: mem -> block -> Z -> bool;
+  loadv: memory_chunk -> mem -> val -> option val;
+  storev: memory_chunk -> mem -> val -> val -> option mem;
+}.
 
-Parameter loadv: memory_chunk -> mem -> val -> option val.
-Parameter storev: memory_chunk -> mem -> val -> val -> option mem.
+End Mem.
+End AMem.
 
-End ABSTRACT_MEM.
+#[global]
+Notation mk_abstractmem := AMem.Mem.mk_abstractmem.
+#[global]
+Notation AbstractMem := AMem.Mem.AbstractMem.
