@@ -658,6 +658,25 @@ Next Obligation.
   now apply Mem.perm_drop_4 with (1 := D).
 Qed.
 
+Definition range_in_region (m: mem) (lo hi: ptrofs) : Prop :=
+  exists lo' hi', In (lo', hi') (fmem_regions m) /\
+    lo' <= lo /\ lo <= hi /\ hi <= hi'.
+
+Lemma range_in_region_dec:
+  forall m lo hi, {range_in_region m lo hi} + {~range_in_region m lo hi}.
+Proof.
+  intros; unfold range_in_region.
+  induction (fmem_regions m); simpl. now right; intros (? & ? & ? & _).
+  destruct a as [lo1 hi1].
+  destruct (zle lo1 lo && zle lo hi && zle hi hi1) eqn:T.
+- do 3 destruct zle; try discriminate.
+  left; exists lo1, hi1. split. now left. easy.
+- destruct IHl as [H|H].
+  left. destruct H as (lo2 & hi2 & ? & ?). exists lo2, hi2. split. now right. easy.
+  right. intros (lo2 & hi2 & [[= <- <-]|I] & ?).
+  now do 3 destruct zle. now apply H; exists lo2, hi2.
+Defined.
+
 End FMEM.
 
 End FMem.
