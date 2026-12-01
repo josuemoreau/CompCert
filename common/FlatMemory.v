@@ -392,14 +392,13 @@ Definition match_ptrofs (v: val) : option ptrofs :=
   end.
 
 Definition load (chunk: memory_chunk) (m: mem) (addr: ptrofs): option val :=
-  Mem.load chunk m 1%positive addr.
+  if zle (addr + size_chunk chunk) Ptrofs.modulus then
+    Mem.load chunk m 1%positive addr
+  else None.
 
 Definition loadv (chunk: memory_chunk) (m: mem) (addr: val): option val :=
   match match_ptrofs addr with
-  | Some a =>
-    if zle (a + size_chunk chunk) Ptrofs.modulus
-    then load chunk m a
-    else None
+  | Some a => load chunk m a
   | _ => None
   end.
 
@@ -410,18 +409,20 @@ Definition store (chunk: memory_chunk) (m: mem) (addr: ptrofs) (v: val): option 
   match not_ptr v with
   | false => None
   | true =>
-    match Mem.store chunk m 1%positive addr v with
-    | Some m' => Some (mkfmem m' _ _ (fmem_allocator_state m) (fmem_regions m) _)
-    | None => None
-    end
+    if zle (addr + size_chunk chunk) Ptrofs.modulus then
+      match Mem.store chunk m 1%positive addr v with
+      | Some m' => Some (mkfmem m' _ _ (fmem_allocator_state m) (fmem_regions m) _)
+      | None => None
+      end
+    else None
   end.
 Next Obligation.
-  simpl; intros * Hv * H%eq_sym.
+  simpl; intros * Hv * ? * H%eq_sym.
   rewrite Mem.nextblock_store with (1 := H).
   now apply fmem_oneblock.
 Qed.
 Next Obligation.
-  simpl; intros * Hv * H%eq_sym o.
+  simpl; intros * Hv * ? * H%eq_sym o.
   rewrite Mem.store_mem_contents with (1 := H).
   rewrite PMap.gss.
   destruct (zlt o addr).
@@ -436,7 +437,7 @@ Next Obligation.
   lia.
 Qed.
 Next Obligation.
-  simpl; intros * ? * STORE%eq_sym.
+  simpl; intros * ? * ? * STORE%eq_sym.
   apply sep_preserved with (1 := fmem_regions_sep m).
 - intro H; eapply seplist_preserved with (1 := H).
   intros * [[lo hi] [-> ?]]%list_in_map_inv.
@@ -446,10 +447,7 @@ Qed.
 
 Definition storev (chunk: memory_chunk) (m: mem) (addr v: val): option mem :=
   match match_ptrofs addr with
-  | Some a =>
-    if zle (a + size_chunk chunk) Ptrofs.modulus
-    then store chunk m a v
-    else None
+  | Some a => store chunk m a v
   | _ => None
   end.
 
