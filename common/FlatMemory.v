@@ -95,7 +95,19 @@ Next Obligation.
   eapply Mem.perm_unchanged_on_2. eassumption. easy. easy. easy.
 Qed.
 
-Definition range (lo hi: ptrofs) := range 1%positive lo hi.
+(** We do not use the [range] assertion from the Separation.v file because
+  it requires the memory to have full permissions. This contradicts the
+  specification of the [drop_perm] function, which is defined later.
+  We therefore state that the specified space must have some permission
+  (i.e., be allocated) but no more. *)
+
+#[program]
+Definition range (lo hi: ptrofs) : massert := {|
+  m_pred := fun m => forall o, lo <= o < hi -> Mem.perm m 1%positive o Cur Nonempty;
+  m_footprint := fun b' ofs' => b' = 1%positive /\ lo <= ofs' < hi
+|}.
+Next Obligation. eapply Mem.perm_unchanged_on; eauto; simpl; eauto. Qed.
+Next Obligation. eapply Mem.perm_valid_block; eauto. Qed.
 
 Fixpoint sepconj_list (l: list massert) : massert :=
   match l with
@@ -164,9 +176,17 @@ Proof.
   intros; split; split.
 - now intros m [_ [?]].
 - simpl; tauto.
-- intros; split; [|split]. split; [|split]; lia. assumption. intros b; simpl; lia.
+- intros; split; [|split]. intros o; lia. assumption. intros b; simpl; lia.
 - simpl; intros * []. lia. easy.
 Qed.
+
+Lemma range_preserved:
+  forall m m' (lo hi: ptrofs),
+    m |= range lo hi ->
+    (forall o, lo <= o < hi ->
+      Mem.perm m 1%positive o Cur Nonempty -> Mem.perm m' 1%positive o Cur Nonempty) ->
+    m' |= range lo hi.
+Proof. now intros * H P o Ho; apply P, H. Qed.
 
 End SEP_LEMMAS.
 
@@ -502,8 +522,7 @@ Lemma alloc_frame_rule:
     alloc_frame m lo hi |= range lo hi ** P.
 Proof.
   intros * (HP & HU & D); split.
-- split; [|split]. lia. lia.
-  intros; unfold Mem.perm; simpl; rewrite PMap.gss.
+- intros o Ho; unfold Mem.perm; simpl; rewrite PMap.gss.
   destruct zle; [|easy]. destruct zlt; [|easy]. simpl.
   constructor.
 - split.
@@ -530,8 +549,7 @@ Proof.
   destruct zle; [|easy]. destruct zlt; [|easy]. simpl.
   now elim D.
   reflexivity.
-- destruct HR as (Hlo & Hhi & Hp).
-  constructor. assumption.
+- constructor. assumption.
   intros o Ho; unfold Mem.perm; simpl; rewrite PMap.gss.
   destruct zle; [|easy]. destruct zlt; [|easy]. easy.
 - intros b o H1 H2; eapply D; eassumption.
@@ -602,6 +620,42 @@ Next Obligation.
   now apply massert_imp_refl.
 - etransitivity. now apply munallocated_sep_imp.
   now apply munallocated_imp, release_unallocated_2.
+Qed.
+
+#[program]
+Definition drop_perm (m: mem) (lo hi: ptrofs) (p: permission): option mem :=
+  match Mem.drop_perm m 1%positive lo hi p with
+  | None => None
+  | Some m' =>
+    Some (mkfmem m' _ _ (fmem_allocator_state m) (fmem_regions m) _)
+  end.
+Next Obligation.
+  simpl; intros * D%eq_sym; rewrite Mem.nextblock_drop with (1 := D).
+  now apply fmem_oneblock.
+Qed.
+Next Obligation.
+  simpl; intros *; unfold Mem.drop_perm.
+  destruct Mem.range_perm_dec; [|easy]. intros [= ->]; simpl.
+  now apply fmem_no_ptr.
+Qed.
+Next Obligation.
+  simpl; intros * D%eq_sym.
+  apply sep_preserved with (1 := fmem_regions_sep m).
+- intro H; apply seplist_preserved with (1 := H).
+  intros * [[lo' hi'] [<-]]%in_map_iff; simpl.
+  intro R; apply range_preserved with (1 := R).
+  intros.
+  case (zle lo o && zlt o hi) eqn:?.
++ destruct zle; [|easy]. destruct zlt; [|easy].
+  eapply Mem.perm_implies with (p1 := p); [|constructor].
+  now apply Mem.perm_drop_1 with (1 := D).
++ apply Mem.perm_drop_3 with (1 := D).
+  right; destruct zle; destruct zlt; discriminate || lia.
+  assumption.
+- intros [V U]; split.
+  now apply Mem.drop_perm_valid_block_1 with (1 := D).
+  intros o Ho P; eapply U with (1 := Ho).
+  now apply Mem.perm_drop_4 with (1 := D).
 Qed.
 
 End FMEM.
