@@ -654,7 +654,7 @@ let execute prog =
   | Some prog1 ->
       let wprog = world_program prog1 in
       let wge = globalenv wprog in
-      match Genv.init_mem (program_of_program wprog) with
+      match GenvMem.init_mem (program_of_program wprog) with
       | None ->
           fprintf p "ERROR: World memory state undefined@."; exit 126
       | Some wm ->

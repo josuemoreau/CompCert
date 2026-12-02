@@ -17,6 +17,7 @@
 From Coq Require DecidableClass.
 Require Coqlib Wfsimpl Decidableplus Iteration.
 Require AST Floats.
+Require Globalenvs.
 Require SelectLong Selection RTLgen Inlining ValueDomain.
 Require Tailcall Allocation Bounds.
 Require Ctypes Csyntax Ctyping Clight.
@@ -142,6 +143,7 @@ Cd "extraction".
 
 Separate Extraction
    Compiler.transf_c_program Compiler.transf_cminor_program
+   Globalenvs.GenvMem.init_mem
    Cexec.do_initial_state Cexec.do_step Cexec.at_final_state
    Ctypes.merge_attributes Ctypes.remove_attributes 
    Ctypes.build_composite_env Ctypes.layout_struct

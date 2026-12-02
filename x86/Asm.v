@@ -1261,7 +1261,7 @@ Instance MemParams : SemParams Mem_AbstractMem := {
     | Vptr stk ofs => Mem.free m stk 0 sz
     | _ => None
     end;
-  init_mem := Genv.init_mem;
+  init_mem F V := @Genv.init_mem F V _;
   external_call := Events.external_call;
   external_call_determ := Events.external_call_determ;
   external_call_trace_length := Events.external_call_trace_length;

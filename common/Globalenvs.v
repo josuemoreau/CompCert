@@ -36,13 +36,17 @@
 
 From Coq Require Import Recdef Zwf.
 Require Import Axioms Coqlib Errors Maps AST Linking.
-Require Import Integers Floats Values Memory.
+Require Import Integers Floats Values Memory Memabstract.
 Require Archi.
 
 Local Open Scope pair_scope.
 Local Open Scope error_monad_scope.
 
 Set Implicit Arguments.
+
+Section ABSTRACT_MEM.
+Context {M: AbstractMem}.
+Import AMem.
 
 (** Auxiliary function for initialization of global variables. *)
 
@@ -56,6 +60,8 @@ Proof.
   intros. red. lia.
   apply Zwf_well_founded.
 Qed.
+
+End ABSTRACT_MEM.
 
 (* To avoid useless definitions of inductors in extracted code. *)
 Local Unset Elimination Schemes.
@@ -700,6 +706,10 @@ Section INITMEM.
 
 Variable ge: t.
 
+Section ABSTRACT_MEM.
+Context {M: AbstractMem}.
+Import AMem.
+
 Definition store_init_data (m: mem) (b: block) (p: Z) (id: init_data) : option mem :=
   match id with
   | Init_int8 n => Mem.store Mint8unsigned m b p (Vint n)
@@ -735,19 +745,25 @@ Definition perm_globvar (gv: globvar V) : permission :=
 Definition alloc_global (m: mem) (idg: ident * globdef F V): option mem :=
   match idg with
   | (id, Gfun f) =>
-      let (m1, b) := Mem.alloc m 0 1 in
-      Mem.drop_perm m1 b 0 1 Nonempty
+      match Mem.alloc m 0 1 with
+      | None => None
+      | Some (m1, b) =>
+        Mem.drop_perm m1 b 0 1 Nonempty
+      end
   | (id, Gvar v) =>
       let init := v.(gvar_init) in
       let sz := init_data_list_size init in
-      let (m1, b) := Mem.alloc m 0 sz in
-      match store_zeros m1 b 0 sz with
+      match Mem.alloc m 0 sz with
       | None => None
-      | Some m2 =>
-          match store_init_data_list m2 b 0 init with
-          | None => None
-          | Some m3 => Mem.drop_perm m3 b 0 sz (perm_globvar v)
-          end
+      | Some (m1, b) =>
+        match store_zeros m1 b 0 sz with
+        | None => None
+        | Some m2 =>
+            match store_init_data_list m2 b 0 init with
+            | None => None
+            | Some m3 => Mem.drop_perm m3 b 0 sz (perm_globvar v)
+            end
+        end
       end
   end.
 
@@ -770,6 +786,8 @@ Proof.
   simpl. intros.  inversion H; subst. auto.
   simpl. intros. destruct (alloc_global m a); eauto. inversion H.
 Qed.
+
+End ABSTRACT_MEM.
 
 (** Next-block properties *)
 
@@ -802,7 +820,7 @@ Remark alloc_global_nextblock:
   Mem.nextblock m' = Pos.succ(Mem.nextblock m).
 Proof.
   unfold alloc_global. intros.
-  destruct g as [id [f|v]].
+  destruct g as [id [f|v]]; simpl in H.
   (* function *)
   destruct (Mem.alloc m 0 1) as [m1 b] eqn:?.
   erewrite Mem.nextblock_drop; eauto. erewrite Mem.nextblock_alloc; eauto.
@@ -1337,15 +1355,15 @@ Qed.
 
 End INITMEM.
 
-Definition init_mem (p: program F V) :=
-  alloc_globals (globalenv p) Mem.empty p.(prog_defs).
+Definition init_mem {M: AbstractMem} (p: program F V) :=
+  alloc_globals (globalenv p) AMem.Mem.empty p.(prog_defs).
 
 Lemma init_mem_genv_next: forall p m,
   init_mem p = Some m ->
   genv_next (globalenv p) = Mem.nextblock m.
 Proof.
   unfold init_mem; intros.
-  exploit alloc_globals_nextblock; eauto. rewrite Mem.nextblock_empty. intro.
+  exploit alloc_globals_nextblock; eauto. cbn -[Mem.empty]. rewrite Mem.nextblock_empty. intro.
   generalize (genv_next_add_globals (prog_defs p) (empty_genv (prog_public p))).
   fold (globalenv p). simpl genv_next. intros. congruence.
 Qed.
@@ -1621,7 +1639,7 @@ Theorem init_mem_inversion:
   init_data_list_aligned 0 v.(gvar_init)
   /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol (globalenv p) i = Some b.
 Proof.
-  intros until v. unfold init_mem. set (ge := globalenv p).
+  intros until v. unfold init_mem. set (ge := globalenv p). simpl.
   revert m. generalize Mem.empty. generalize (prog_defs p).
   induction l as [ | idg1 defs ]; simpl; intros m m'; intros.
 - contradiction.
@@ -1648,7 +1666,8 @@ Proof.
   intros until n. functional induction (store_zeros m b p n); intros PERM.
 - exists m; auto.
 - apply IHo. red; intros. eapply Mem.perm_store_1; eauto. apply PERM. lia.
-- destruct (Mem.valid_access_store m Mint8unsigned b p Vzero) as (m' & STORE).
+- simpl in *.
+  destruct (Mem.valid_access_store m Mint8unsigned b p Vzero) as (m' & STORE).
   split. red; intros. apply Mem.perm_cur. apply PERM. simpl in H. lia.
   simpl. apply Z.divide_1_l.
   congruence.
@@ -1736,7 +1755,7 @@ Theorem init_mem_exists:
   exists m, init_mem p = Some m.
 Proof.
   intros. set (ge := globalenv p) in *.
-  unfold init_mem. revert H. generalize (prog_defs p) Mem.empty.
+  unfold init_mem. revert H. simpl. generalize (prog_defs p) Mem.empty.
   induction l as [ | idg l]; simpl; intros.
 - exists m; auto.
 - destruct (@alloc_global_exists ge m idg) as [m1 A1].
@@ -2022,3 +2041,17 @@ End TRANSFORM_TOTAL.
 End Genv.
 
 Coercion Genv.to_senv: Genv.t >-> Senv.t.
+
+(** Manually instantiate the [Genv.init_mem] function, as it is used
+  in the handwritten [Interp.ml] file. *)
+
+Module GenvMem.
+Import AMem.
+Definition init_mem [F V: Type]: program F V -> option Memory.Mem.mem :=
+  Eval cbv
+    [Genv.init_mem Genv.alloc_globals Genv.alloc_global
+     Genv.store_init_data_list Genv.store_init_data store_zeros
+     Mem.mem Mem.empty Mem.alloc Mem.load Mem.store
+     Mem_AbstractMem]
+    in @Genv.init_mem F V _.
+End GenvMem.
