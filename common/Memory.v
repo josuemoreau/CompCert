@@ -4683,7 +4683,9 @@ Global Hint Resolve
 
 #[global]
 Instance Mem_AbstractMem : AbstractMem :=
-  mk_abstractmem Mem.mem Mem.valid_pointer Mem.loadv Mem.storev.
+  mk_abstractmem Mem.mem' block Mem.empty
+    (fun m lo hi => Some (Mem.alloc m lo hi))
+    Mem.load Mem.loadv Mem.store Mem.storev Mem.drop_perm.
 
 (* Makes this memory model canonical, so that unification problems of the
    form [AMem.mem ?X = Mem.mem] succeeds. *)

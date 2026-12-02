@@ -14,7 +14,7 @@ Require Intv.
 Require Archi.
 Require Import Axioms Coqlib Maps Integers Floats AST Values ZifyPtrofs.
 Require Export Memdata Memtype Separation.
-Require Import Memory Allocator.
+Require Import Memabstract Memory Allocator.
 
 Import ListNotations.
 
@@ -153,6 +153,28 @@ Hint Resolve fmem_oneblock fmem_no_ptr fmem_regions_sep : fmem.
 
 #[local]
 Arguments Z.sub : simpl never.
+
+#[program]
+Definition empty : mem :=
+  mkfmem (fst (Mem.alloc Mem.empty 0 0)) _ _ empty [] _.
+Next Obligation. reflexivity. Qed.
+Next Obligation.
+  split; [|split].
+- easy.
+- split. easy.
+  intros o Ho P.
+  destruct (Mem.alloc Mem.empty 0 0) as [m b] eqn:ALLOC.
+  rewrite (Mem.alloc_result _ _ _ _ _ ALLOC) in ALLOC.
+  rewrite Mem.nextblock_empty in ALLOC.
+  apply Mem.perm_alloc_3 with (1 := ALLOC) in P; lia.
+- easy.
+Qed.
+
+(** We define a [block] type that is used to simulate (block, offset)
+  load and store accesses. This allows to factorize some algorithms
+  (e.g., the [init_mem] function in [Globalenvs.v]).
+  Here, a [block] is simply the base address returned by [alloc]. *)
+Definition block := ptrofs.
 
 Section SEP_LEMMAS.
 
@@ -678,3 +700,44 @@ Defined.
 End FMEM.
 
 End FMem.
+
+(** * Compatibility layer between the flat memory model and some parts of
+  CompCert. *)
+
+Module FMemCompat.
+Import FMem.
+Section FMEM_COMPAT.
+
+Context {A: Allocator}.
+
+Definition alloc (m: mem) (lo hi: Z) : option (mem * block) :=
+  if zeq lo 0 && zlt hi Ptrofs.modulus then alloc m (Ptrofs.repr hi)
+  else None.
+
+Definition load (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z): option val :=
+  if zlt (b + ofs) Ptrofs.modulus then
+    load chunk m (Ptrofs.repr (b + ofs))
+  else None.
+
+Definition store (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z) (v: val): option mem :=
+  if zlt (b + ofs) Ptrofs.modulus then
+    store chunk m (Ptrofs.repr (b + ofs)) v
+  else None.
+
+Definition drop_perm (m: mem) (b: block) (lo hi: Z) (p: permission) : option mem :=
+  let lo' := b + lo in let hi' := b + hi in
+  if zlt lo' Ptrofs.modulus && zle hi' Ptrofs.modulus then
+    drop_perm m (Ptrofs.repr lo') (Ptrofs.repr hi') p
+  else None.
+
+End FMEM_COMPAT.
+End FMemCompat.
+
+#[global]
+Instance FMem_AbstractMem {A: Allocator} : AbstractMem :=
+  mk_abstractmem FMem.mem ptrofs FMem.empty FMemCompat.alloc
+    FMemCompat.load FMem.loadv FMemCompat.store FMem.storev FMemCompat.drop_perm.
+
+(* Makes this memory model canonical, so that unification problems of the
+   form [AMem.mem ?X = Mem.mem] succeeds. *)
+Canonical FMem_AbstractMem.

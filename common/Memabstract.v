@@ -1,4 +1,5 @@
-Require Import Coqlib AST Values Memdata Memtype.
+Require Import Coqlib Integers.
+Require Import AST Values Memdata Memtype.
 
 Module AMem.
 
@@ -8,12 +9,20 @@ Module Mem.
 
 Class AbstractMem := mk_abstractmem {
   mem: Type;
-  valid_pointer: mem -> block -> Z -> bool;
+  block: Type;
+  empty: mem;
+  alloc: mem -> Z -> Z -> option (mem * block);
+  load: memory_chunk -> mem -> block -> Z -> option val;
   loadv: memory_chunk -> mem -> val -> option val;
+  store: memory_chunk -> mem -> block -> Z -> val -> option mem;
   storev: memory_chunk -> mem -> val -> val -> option mem;
+  drop_perm: mem -> block -> Z -> Z -> permission -> option mem;
 }.
 
 End Mem.
+
+Notation mem := Mem.mem.
+Notation block := Mem.block.
 End AMem.
 
 #[global]
